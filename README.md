@@ -18,7 +18,7 @@ It provides the following capabilities:
 - **Issuer / audience / client allow-listing**: only tokens issued by a configured allow-list of issuers are accepted; audience and/or client ID can optionally be restricted to a configured allow-list.
 - **User header propagation**: once a token is validated, the gateway injects the `userId` header (from the JWT `sub` claim, or from the introspected client ID for opaque tokens) and an optional `roles` header (from the JWT `profile` claim) into the request forwarded to downstream services. Downstream services never see or validate the original token — they trust the gateway.
 - **Connection tracking**: records accepted and refused connection attempts through `user-admin-server`, based on the presence/validity of the user ID.
-- **Supervision endpoint protection**: blocks direct external access to any `supervision/**` path (with or without a leading `/v{n}` version segment) across all proxied services (403 Forbidden), since these expose sensitive operational internals meant only for internal/admin use. This protection assumes every service's `base-uri` is path-less (see `ServiceURIsConfig`); a `base-uri` with a path component would push `supervision` to a deeper segment and bypass it.
+- **Supervision endpoint protection**: blocks direct external access to any `supervision/**` path (with or without a leading `/v{n}` version segment) across all proxied services (403 Forbidden), since these expose sensitive operational internals meant only for internal/admin use. The check is performed on the request path exactly as received by the gateway (captured by `OriginalPathCaptureFilter` before any route-level rewrite), so it stays correct regardless of a service's `base-uri` having a path component.
 - **Restricted-service access logging**: temporarily logs (without blocking) requests that reach the gateway for services no longer meant to be exposed directly, in order to safely track down remaining callers before removing routes.
 - **Observability**: Micrometer / Prometheus metrics (including Netty connection pool metrics) and Spring Boot Actuator endpoints.
 
@@ -57,12 +57,13 @@ Requests go through the following filters, executed in this order:
 
 | Order | Filter | Responsibility |
 |---|---|---|
+| 0 | `OriginalPathCaptureFilter` | Captures the request path exactly as received, before any route-level filter (`rewritePath`/`prefixPath`) rewrites it; read later by `SupervisionAccessControlFilter`. Doesn't reject requests. |
 | 1 | `TokenValidatorGlobalPreFilter` | Extracts and validates the bearer token (signed JWT or opaque), enforces issuer/audience/client allow-lists, injects `userId`/`roles` headers. Rejects with `400`/`401` on missing/invalid/untrusted tokens. |
 | 2 | `UserAdminControlGlobalPreFilter` | Requires the `userId` header to be present (set by the previous filter); records a successful connection attempt via `user-admin-server`. Rejects with `401` if the header is missing. |
 | 3 | `SupervisionAccessControlFilter` | Blocks (`403`) any `supervision/**` path (with or without a leading `/v{n}` version segment), regardless of which downstream service it targets. |
 | 4 | `LoggingFilter` | Temporary diagnostic filter: logs an error (without blocking) when a request's *original* URL does not match one of a hard-coded set of still-allowed service prefixes, to help identify remaining direct callers of deprecated/restricted routes before they are removed. |
 
-All filters extend `AbstractGlobalPreFilter`, which centralizes error completion (`completeWithError`) and failed-connection recording through `UserAdminService`, and special-cases WebSocket handshakes by forcing the connection to close on error (to avoid connection reuse issues behind Apache httpd).
+All filters except `OriginalPathCaptureFilter` extend `AbstractGlobalPreFilter`, which centralizes error completion (`completeWithError`) and failed-connection recording through `UserAdminService`, and special-cases WebSocket handshakes by forcing the connection to close on error (to avoid connection reuse issues behind Apache httpd).
 
 ---
 

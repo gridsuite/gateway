@@ -17,20 +17,26 @@ class SupervisionAccessControlFilterIsSupervisionEndpointTest {
 
     @ParameterizedTest
     @CsvSource({
+        "/study/v1/supervision, true",
+        "/study/v2/supervision/, true",
+        "/study/v10/supervision/health, true",
+        "/study/v999/supervision/metrics, true",
+        "/dynamic-mapping/supervision, true",
+        "/dynamic-mapping/supervision/filters, true",
+        "/study/v1/supervision;x/studies, true",
+        "/dynamic-mapping/supervision;x/filters, true",
+        // the first segment is always the endpoint name and is unconditionally skipped, so it
+        // doesn't matter here whether it looks like a version segment itself
         "/v1/supervision, true",
-        "/v2/supervision/, true",
-        "/v10/supervision/health, true",
-        "/v999/supervision/metrics, true",
-        "/supervision, true",
-        "/supervision/filters, true",
-        "/v1/supervision;x/studies, true",
-        "/supervision;x/filters, true",
         "'', false",
         "/, false",
-        "/v1/studies, false",
-        "/v1/studies/supervision-report, false",
-        "/v1/studies/100%25, false",
-        "/study/v1/supervision, false",
+        "/study, false",
+        "/study/v1, false",
+        "/supervision, false",
+        "/supervision/filters, false",
+        "/study/v1/studies, false",
+        "/study/v1/studies/supervision-report, false",
+        "/study/v1/studies/100%25, false",
     })
     void testIsSupervisionEndpoint(String path, boolean expected) {
         assertEquals(expected, isSupervisionEndpoint(PathContainer.parsePath(path)));

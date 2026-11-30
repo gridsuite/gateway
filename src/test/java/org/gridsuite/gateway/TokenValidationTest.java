@@ -379,6 +379,16 @@ class TokenValidationTest {
             .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
             .exchange()
             .expectStatus().isForbidden();
+
+        // A percent-encoded letter in "supervision" (u -> %75) must not be a way to bypass the
+        // filter either, since the decoded segment value still matches "supervision". An
+        // already-encoded absolute URI is used here so that "%75" is forwarded as-is instead of
+        // being re-encoded (its "%" turned into "%25") by WebTestClient's default URI template
+        // handling of relative URIs.
+        webClient.get().uri(URI.create("http://localhost:" + localServerPort + "/study/v1/s%75pervision/studies"))
+            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .exchange()
+            .expectStatus().isForbidden();
     }
 
     private void testToken(UUID elementUuid, String token) {

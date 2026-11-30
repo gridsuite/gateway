@@ -27,31 +27,34 @@ import java.util.regex.Pattern;
  * endpoints based on a predefined pattern. The filter is designed to enhance security by
  * restricting access to potentially sensitive supervision functionalities.
  *
- * The filter blocks access to paths whose first segment is {@code supervision}, or whose
- * second segment is {@code supervision} and the first one is a version segment such as
- * {@code v<number>}. It relies on {@link ServerWebExchange#getRequest()}'s already-parsed
- * {@link org.springframework.http.server.RequestPath} (a {@link PathContainer}), whose
- * {@link PathContainer.PathSegment#valueToMatch()} strips matrix parameters (the part of a
- * segment starting at {@code ;}) and decodes percent-escapes exactly once. Using the raw
- * {@code URI} path and re-parsing it here would decode percent-escapes a second time and
- * break ordinary requests containing a literal {@code %} (e.g. {@code /v1/studies/100%25}).
+ * Every route is defined as {@code /{endpointName}/**} (see
+ * {@code org.gridsuite.gateway.endpoints.EndPointServer#getRoute}), so the first path segment
+ * is always the endpoint name (e.g. {@code study}, {@code dynamic-mapping}) and is never
+ * itself {@code supervision}. The filter blocks access to paths whose second segment is
+ * {@code supervision}, or whose third segment is {@code supervision} and the second one is a
+ * version segment such as {@code v<number>}.
  *
- * This position-based check (segment 0, or segment 1 right after a version segment) assumes
- * that every proxied service's {@code base-uri} has no path component (only
- * {@code scheme://host[:port]}). {@code EndPointServer.getRoute()} strips the
- * {@code /{endpointName}} prefix and re-prepends the service's {@code base-uri} path (via its
- * {@code prefixPath} filter) before this filter runs; if a {@code base-uri} ever gets a path
- * component (e.g. {@code http://host/some-prefix}), {@code supervision} would be pushed to a
- * deeper segment and this filter would no longer catch it. Keep all {@code base-uri} values
- * path-less (see {@code ServiceURIsConfig}) to preserve this guarantee.
+ * It relies on {@link OriginalPathCaptureFilter}, which runs before any route-level filter
+ * (such as {@code rewritePath} or {@code prefixPath}) mutates the request, to read the path
+ * exactly as the client sent it. This decouples the check from whatever a service's
+ * {@code base-uri} path component (if any) does to the forwarded request path downstream
+ * (previously, this filter inspected the already-rewritten path, which made the check
+ * silently bypassable whenever a {@code base-uri} had a path component).
  *
- * Examples of blocked paths:
- * - /v1/supervision
- * - /v2/supervision/
- * - /v10/supervision/health
- * - /v999/supervision/metrics
- * - /supervision/filters
- * - /v1/supervision;x/studies
+ * It uses {@link org.springframework.http.server.RequestPath}'s already-parsed
+ * {@link PathContainer}, whose {@link PathContainer.PathSegment#valueToMatch()} strips matrix
+ * parameters (the part of a segment starting at {@code ;}) and decodes percent-escapes exactly
+ * once. Using the raw {@code URI} path and re-parsing it here would decode percent-escapes a
+ * second time and break ordinary requests containing a literal {@code %} (e.g.
+ * {@code /v1/studies/100%25}).
+ *
+ * Examples of blocked paths (assuming the request was routed to the "study" endpoint):
+ * - /study/v1/supervision
+ * - /study/v2/supervision/
+ * - /study/v10/supervision/health
+ * - /study/v999/supervision/metrics
+ * - /dynamic-mapping/supervision/filters
+ * - /study/v1/supervision;x/studies
  *
  * When a matching path is detected, the filter responds with a 403 Forbidden status.
  *
@@ -70,7 +73,10 @@ public class SupervisionAccessControlFilter extends AbstractGlobalPreFilter {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        if (isSupervisionEndpoint(exchange.getRequest().getPath())) {
+        PathContainer originalPath = exchange.getAttribute(OriginalPathCaptureFilter.ORIGINAL_PATH_ATTRIBUTE);
+        PathContainer pathToCheck = originalPath != null ? originalPath : exchange.getRequest().getPath();
+
+        if (isSupervisionEndpoint(pathToCheck)) {
             LOGGER.info(ACCESS_TO_SUPERVISION_ENDPOINT_IS_NOT_ALLOWED,
                     exchange.getRequest().getPath());
             return completeWithError(exchange, HttpStatus.FORBIDDEN);
@@ -80,10 +86,11 @@ public class SupervisionAccessControlFilter extends AbstractGlobalPreFilter {
     }
 
     /**
-     * Checks whether the first path segment is {@code supervision}, or the second one is,
-     * when the first segment is a version such as {@code v1}. Matrix parameters (e.g.
-     * {@code ;x}) attached to a segment are ignored, exactly like Spring MVC does when
-     * routing requests on the downstream services, so they can't be used to dodge this check.
+     * Checks whether the second path segment is {@code supervision}, or the third one is,
+     * when the second segment is a version such as {@code v1}. The first segment, the endpoint
+     * name, is always skipped. Matrix parameters (e.g. {@code ;x}) attached to a segment are
+     * ignored, exactly like Spring MVC does when routing requests on the downstream services,
+     * so they can't be used to dodge this check.
      */
     static boolean isSupervisionEndpoint(PathContainer path) {
         List<PathContainer.PathSegment> segments = path.elements().stream()
@@ -91,15 +98,17 @@ public class SupervisionAccessControlFilter extends AbstractGlobalPreFilter {
                 .map(PathContainer.PathSegment.class::cast)
                 .toList();
 
-        if (segments.isEmpty()) {
+        // segment 0 is always the endpoint name (route pattern is "/{endpointName}/**"),
+        // never "supervision" itself in this codebase.
+        if (segments.size() < 2) {
             return false;
         }
-        if (SUPERVISION_SEGMENT.equals(segments.get(0).valueToMatch())) {
+        if (SUPERVISION_SEGMENT.equals(segments.get(1).valueToMatch())) {
             return true;
         }
-        return segments.size() > 1
-                && VERSION_SEGMENT_PATTERN.matcher(segments.get(0).valueToMatch()).matches()
-                && SUPERVISION_SEGMENT.equals(segments.get(1).valueToMatch());
+        return segments.size() > 2
+                && VERSION_SEGMENT_PATTERN.matcher(segments.get(1).valueToMatch()).matches()
+                && SUPERVISION_SEGMENT.equals(segments.get(2).valueToMatch());
     }
 
     @Override
