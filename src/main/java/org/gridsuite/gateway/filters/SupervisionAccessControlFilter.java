@@ -10,6 +10,8 @@ import org.gridsuite.gateway.services.UserAdminService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
+import org.springframework.cloud.gateway.route.Route;
+import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.PathContainer;
@@ -27,25 +29,30 @@ import java.util.regex.Pattern;
  * endpoints based on a predefined pattern. The filter is designed to enhance security by
  * restricting access to potentially sensitive supervision functionalities.
  *
- * The filter blocks access to paths whose first segment is {@code supervision}, or whose
- * second segment is {@code supervision} and the first one is a version segment such as
- * {@code v<number>}. It relies on {@link ServerWebExchange#getRequest()}'s already-parsed
+ * It runs after {@code rewritePath}/{@code prefixPath} route filters (see
+ * {@code org.gridsuite.gateway.endpoints.EndPointServer#getRoute}) have already rewritten the
+ * request path, so before checking segment positions it first strips however many leading
+ * segments correspond to the matched route's {@code base-uri} path component, read from the
+ * {@link Route} stored by Spring Cloud Gateway in the
+ * {@link ServerWebExchangeUtils#GATEWAY_ROUTE_ATTR} exchange attribute. This keeps the
+ * position-based check correct regardless of whether a service's {@code base-uri} has a path
+ * component (e.g. {@code http://host/some-prefix}); previously, such a path component would
+ * push {@code supervision} to a deeper segment and silently bypass the filter.
+ *
+ * After stripping that prefix, the filter blocks access to paths whose first remaining segment
+ * is {@code supervision}, or whose second remaining segment is {@code supervision} and the
+ * first one is a version segment such as {@code v<number>}. It relies on
+ * {@link ServerWebExchange#getRequest()}'s already-parsed
  * {@link org.springframework.http.server.RequestPath} (a {@link PathContainer}), whose
  * {@link PathContainer.PathSegment#valueToMatch()} strips matrix parameters (the part of a
  * segment starting at {@code ;}) and decodes percent-escapes exactly once. Using the raw
  * {@code URI} path and re-parsing it here would decode percent-escapes a second time and
  * break ordinary requests containing a literal {@code %} (e.g. {@code /v1/studies/100%25}).
+ * The {@code base-uri} path prefix itself is also parsed through {@link PathContainer} (not
+ * compared as a raw string), so counting its segments is consistent with how the request path
+ * is segmented, and it's a static configuration value, never attacker-controlled.
  *
- * This position-based check (segment 0, or segment 1 right after a version segment) assumes
- * that every proxied service's {@code base-uri} has no path component (only
- * {@code scheme://host[:port]}). {@code EndPointServer.getRoute()} strips the
- * {@code /{endpointName}} prefix and re-prepends the service's {@code base-uri} path (via its
- * {@code prefixPath} filter) before this filter runs; if a {@code base-uri} ever gets a path
- * component (e.g. {@code http://host/some-prefix}), {@code supervision} would be pushed to a
- * deeper segment and this filter would no longer catch it. Keep all {@code base-uri} values
- * path-less (see {@code ServiceURIsConfig}) to preserve this guarantee.
- *
- * Examples of blocked paths:
+ * Examples of blocked paths (assuming a path-less base-uri):
  * - /v1/supervision
  * - /v2/supervision/
  * - /v10/supervision/health
@@ -70,7 +77,7 @@ public class SupervisionAccessControlFilter extends AbstractGlobalPreFilter {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        if (isSupervisionEndpoint(exchange.getRequest().getPath())) {
+        if (isSupervisionEndpoint(exchange)) {
             LOGGER.info(ACCESS_TO_SUPERVISION_ENDPOINT_IS_NOT_ALLOWED,
                     exchange.getRequest().getPath());
             return completeWithError(exchange, HttpStatus.FORBIDDEN);
@@ -80,26 +87,52 @@ public class SupervisionAccessControlFilter extends AbstractGlobalPreFilter {
     }
 
     /**
-     * Checks whether the first path segment is {@code supervision}, or the second one is,
-     * when the first segment is a version such as {@code v1}. Matrix parameters (e.g.
-     * {@code ;x}) attached to a segment are ignored, exactly like Spring MVC does when
-     * routing requests on the downstream services, so they can't be used to dodge this check.
+     * Checks whether, after stripping the matched route's base-uri path prefix (if any), the
+     * first remaining path segment is {@code supervision}, or the second one is, when the
+     * first one is a version such as {@code v1}. Matrix parameters (e.g. {@code ;x}) attached
+     * to a segment are ignored, exactly like Spring MVC does when routing requests on the
+     * downstream services, so they can't be used to dodge this check.
      */
-    static boolean isSupervisionEndpoint(PathContainer path) {
-        List<PathContainer.PathSegment> segments = path.elements().stream()
-                .filter(PathContainer.PathSegment.class::isInstance)
-                .map(PathContainer.PathSegment.class::cast)
-                .toList();
+    static boolean isSupervisionEndpoint(ServerWebExchange exchange) {
+        List<PathContainer.PathSegment> segments = segmentsOf(exchange.getRequest().getPath());
 
-        if (segments.isEmpty()) {
+        int prefixSegmentCount = routeBaseUriPrefixSegmentCount(exchange);
+        if (segments.size() <= prefixSegmentCount) {
             return false;
         }
+        segments = segments.subList(prefixSegmentCount, segments.size());
+
         if (SUPERVISION_SEGMENT.equals(segments.get(0).valueToMatch())) {
             return true;
         }
         return segments.size() > 1
                 && VERSION_SEGMENT_PATTERN.matcher(segments.get(0).valueToMatch()).matches()
                 && SUPERVISION_SEGMENT.equals(segments.get(1).valueToMatch());
+    }
+
+    /**
+     * Returns how many leading path segments of the (already rewritten) request path belong to
+     * the matched route's {@code base-uri} path component, so they can be skipped before
+     * looking for "supervision". Returns 0 if no route is found (shouldn't normally happen at
+     * this point in the chain) or the route's {@code base-uri} has no path component.
+     */
+    private static int routeBaseUriPrefixSegmentCount(ServerWebExchange exchange) {
+        Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
+        if (route == null) {
+            return 0;
+        }
+        String prefix = route.getUri().getPath();
+        if (prefix == null || prefix.isEmpty()) {
+            return 0;
+        }
+        return segmentsOf(PathContainer.parsePath(prefix)).size();
+    }
+
+    private static List<PathContainer.PathSegment> segmentsOf(PathContainer path) {
+        return path.elements().stream()
+                .filter(PathContainer.PathSegment.class::isInstance)
+                .map(PathContainer.PathSegment.class::cast)
+                .toList();
     }
 
     @Override
