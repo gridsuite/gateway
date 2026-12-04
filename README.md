@@ -18,7 +18,7 @@ It provides the following capabilities:
 - **Issuer / audience / client allow-listing**: only tokens issued by a configured allow-list of issuers are accepted; audience and/or client ID can optionally be restricted to a configured allow-list.
 - **User header propagation**: once a token is validated, the gateway injects the `userId` header (from the JWT `sub` claim, or from the introspected client ID for opaque tokens) and an optional `roles` header (from the JWT `profile` claim) into the request forwarded to downstream services. Downstream services never see or validate the original token — they trust the gateway.
 - **Connection tracking**: records accepted and refused connection attempts through `user-admin-server`, based on the presence/validity of the user ID.
-- **Supervision endpoint protection**: blocks direct external access to any `/v{n}/supervision/**` path across all proxied services (403 Forbidden), since these expose sensitive operational internals meant only for internal/admin use.
+- **Supervision endpoint protection**: blocks direct external access to any `supervision/**` path (with or without a leading `/v{n}` version segment) across all proxied services (403 Forbidden), since these expose sensitive operational internals meant only for internal/admin use. This check is a per-route filter inserted between the `rewritePath` and `prefixPath` filters (see "Authentication & Filter Chain" below), so it always rejects these paths regardless of the service's `base-uri`.
 - **Restricted-service access logging**: temporarily logs (without blocking) requests that reach the gateway for services no longer meant to be exposed directly, in order to safely track down remaining callers before removing routes.
 - **Observability**: Micrometer / Prometheus metrics (including Netty connection pool metrics) and Spring Boot Actuator endpoints.
 
@@ -51,18 +51,25 @@ Each proxied microservice is represented by a Spring bean implementing `EndPoint
 
 ---
 
-## Authentication & Filter Chain
+## Custom Authentication & Filter Chain
 
-Requests go through the following filters, executed in this order:
+Each route also has its own per-route filter chain, defined in `EndPointServer.getRoute()`:
+
+| Order (within the route) | Filter | Responsibility |
+|---|---|---|
+| 1 | `rewritePath` | Strips the `/{endpointName}` prefix (e.g. `/study`) from the forwarded request path. |
+| 2 | `SupervisionRouteFilter` | Blocks (`403`) any `supervision/**` path (with or without a leading `/v{n}` version segment). |
+| 3 | `prefixPath` | Prepends the service's `base-uri` path (if any) to the forwarded request path. |
+
+Then the following global filters run, in this order:
 
 | Order | Filter | Responsibility |
 |---|---|---|
 | 1 | `TokenValidatorGlobalPreFilter` | Extracts and validates the bearer token (signed JWT or opaque), enforces issuer/audience/client allow-lists, injects `userId`/`roles` headers. Rejects with `400`/`401` on missing/invalid/untrusted tokens. |
 | 2 | `UserAdminControlGlobalPreFilter` | Requires the `userId` header to be present (set by the previous filter); records a successful connection attempt via `user-admin-server`. Rejects with `401` if the header is missing. |
-| 3 | `SupervisionAccessControlFilter` | Blocks (`403`) any `/v{n}/supervision/**` path, regardless of which downstream service it targets. |
-| 4 | `LoggingFilter` | Temporary diagnostic filter: logs an error (without blocking) when a request's *original* URL does not match one of a hard-coded set of still-allowed service prefixes, to help identify remaining direct callers of deprecated/restricted routes before they are removed. |
+| 3 | `LoggingFilter` | Temporary diagnostic filter: logs an error (without blocking) when a request's *original* URL does not match one of a hard-coded set of still-allowed service prefixes, to help identify remaining direct callers of deprecated/restricted routes before they are removed. |
 
-All filters extend `AbstractGlobalPreFilter`, which centralizes error completion (`completeWithError`) and failed-connection recording through `UserAdminService`, and special-cases WebSocket handshakes by forcing the connection to close on error (to avoid connection reuse issues behind Apache httpd).
+These global filters extend `AbstractGlobalPreFilter`, which centralizes error completion (`completeWithError`) and failed-connection recording through `UserAdminService`, and special-cases WebSocket handshakes by forcing the connection to close on error (to avoid connection reuse issues behind Apache httpd). `SupervisionRouteFilter`, being a per-route filter instead, replicates just the WebSocket-close behavior on its own, since it never needs `UserAdminService` (it runs before `userId` is ever injected).
 
 ---
 
