@@ -4,6 +4,13 @@ spring:
   http:
     codecs:
       preferred-json-mapper: jackson2
+  cloud:
+    gateway:
+      server:
+        webflux:
+          websocket:
+            allowed-origin-patterns:
+              - "*"
 server:
   # unset forward-headers-strategy from the common conf, otherwise we get 404 on all apis
   forward-headers-strategy: ~

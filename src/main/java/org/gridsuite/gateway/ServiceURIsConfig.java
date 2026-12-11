@@ -13,8 +13,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * @author Chamseddine Benhamed <chamseddine.benhamed at rte-france.com>
- * @author Slimane Amar <slimane.amar at rte-france.com>
+ * Base URIs of the proxied microservices.
  */
 @Configuration
 @Getter
