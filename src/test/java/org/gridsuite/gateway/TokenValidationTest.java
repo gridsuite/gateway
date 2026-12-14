@@ -424,7 +424,7 @@ class TokenValidationTest {
     @Test
     void testAccessTokenQueryParameterIsRemovedFromForwardedRequest() throws Exception {
         initStubForJwk();
-        stubFor(get(urlPathEqualTo("/v1/cases"))
+        stubFor(get(urlPathEqualTo("/v1/studies"))
                 .willReturn(aResponse()));
         stubFor(get(urlPathEqualTo("/notify"))
                 .willReturn(aResponse()
@@ -434,28 +434,28 @@ class TokenValidationTest {
                         .withStatus(101)
                         .withStatusMessage("Switching Protocols")));
 
-        webClient.get().uri("case/v1/cases?access_token=" + token + "&keep=value")
+        webClient.get().uri("study/v1/studies?access_token=" + token + "&keep=value")
                 .exchange()
                 .expectStatus().isOk();
-        verify(1, getRequestedFor(urlPathEqualTo("/v1/cases"))
+        verify(1, getRequestedFor(urlPathEqualTo("/v1/studies"))
                 .withQueryParam("access_token", absent())
                 .withQueryParam("keep", equalTo("value"))
                 .withoutHeader(HttpHeaders.AUTHORIZATION));
 
         resetAllRequests();
-        webClient.get().uri("case/v1/cases?access_token=clientopaquetoken")
+        webClient.get().uri("study/v1/studies?access_token=clientopaquetoken")
                 .exchange()
                 .expectStatus().isOk();
-        verify(1, getRequestedFor(urlPathEqualTo("/v1/cases"))
+        verify(1, getRequestedFor(urlPathEqualTo("/v1/studies"))
                 .withQueryParam("access_token", absent())
                 .withoutHeader(HttpHeaders.AUTHORIZATION));
 
         resetAllRequests();
-        webClient.get().uri("case/v1/cases?access_token=" + token + "&keep=value")
+        webClient.get().uri("study/v1/studies?access_token=" + token + "&keep=value")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                 .exchange()
                 .expectStatus().isOk();
-        verify(1, getRequestedFor(urlPathEqualTo("/v1/cases"))
+        verify(1, getRequestedFor(urlPathEqualTo("/v1/studies"))
                 .withQueryParam("access_token", absent())
                 .withQueryParam("keep", equalTo("value"))
                 .withoutHeader(HttpHeaders.AUTHORIZATION));
@@ -484,24 +484,24 @@ class TokenValidationTest {
     void testUserIdAndRolesHeadersAreForwarded() {
         resetAllRequests();
         initStubForJwk();
-        stubFor(get(urlEqualTo("/v1/cases")).willReturn(aResponse()));
+        stubFor(get(urlEqualTo("/v1/studies")).willReturn(aResponse()));
 
-        webClient.get().uri("case/v1/cases")
+        webClient.get().uri("study/v1/studies")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                 .exchange()
                 .expectStatus().isOk();
 
-        verify(1, getRequestedFor(urlEqualTo("/v1/cases"))
+        verify(1, getRequestedFor(urlEqualTo("/v1/studies"))
                 .withHeader("userId", equalTo("chmits"))
                 .withHeader("roles", equalTo("myRole")));
 
         resetAllRequests();
-        webClient.get().uri("case/v1/cases")
+        webClient.get().uri("study/v1/studies")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer clientopaquetoken")
                 .exchange()
                 .expectStatus().isOk();
 
-        verify(1, getRequestedFor(urlEqualTo("/v1/cases"))
+        verify(1, getRequestedFor(urlEqualTo("/v1/studies"))
                 .withHeader("userId", equalTo("chmits"))
                 .withoutHeader("roles"));
     }
@@ -513,45 +513,45 @@ class TokenValidationTest {
         // claim (always the case for opaque tokens, and possibly for some JWTs depending on the IdP).
         resetAllRequests();
         initStubForJwk();
-        stubFor(get(urlEqualTo("/v1/cases")).willReturn(aResponse()));
+        stubFor(get(urlEqualTo("/v1/studies")).willReturn(aResponse()));
 
         // JWT without a "profile" claim: must not let a forged "roles" header through
-        webClient.get().uri("case/v1/cases")
+        webClient.get().uri("study/v1/studies")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenWithoutProfileClaim)
                 .header("roles", "ADMIN")
                 .header("userId", "attacker")
                 .exchange()
                 .expectStatus().isOk();
 
-        verify(1, getRequestedFor(urlEqualTo("/v1/cases"))
+        verify(1, getRequestedFor(urlEqualTo("/v1/studies"))
                 .withHeader("userId", equalTo("chmits"))
                 .withoutHeader("roles"));
 
         resetAllRequests();
 
         // JWT with a "profile" claim: the forged header must be overwritten, not merged/kept
-        webClient.get().uri("case/v1/cases")
+        webClient.get().uri("study/v1/studies")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                 .header("roles", "ADMIN")
                 .header("userId", "attacker")
                 .exchange()
                 .expectStatus().isOk();
 
-        verify(1, getRequestedFor(urlEqualTo("/v1/cases"))
+        verify(1, getRequestedFor(urlEqualTo("/v1/studies"))
                 .withHeader("userId", equalTo("chmits"))
                 .withHeader("roles", equalTo("myRole")));
 
         resetAllRequests();
 
         // Opaque token path: must not let a forged "roles" header through either
-        webClient.get().uri("case/v1/cases")
+        webClient.get().uri("study/v1/studies")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer clientopaquetoken")
                 .header("roles", "ADMIN")
                 .header("userId", "attacker")
                 .exchange()
                 .expectStatus().isOk();
 
-        verify(1, getRequestedFor(urlEqualTo("/v1/cases"))
+        verify(1, getRequestedFor(urlEqualTo("/v1/studies"))
                 .withHeader("userId", equalTo("chmits"))
                 .withoutHeader("roles"));
     }
