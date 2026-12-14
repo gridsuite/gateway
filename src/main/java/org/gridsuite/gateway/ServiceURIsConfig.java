@@ -13,8 +13,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * @author Chamseddine Benhamed <chamseddine.benhamed at rte-france.com>
- * @author Slimane Amar <slimane.amar at rte-france.com>
+ * Base URIs of the proxied microservices.
  */
 @Configuration
 @Getter
@@ -59,4 +58,7 @@ public class ServiceURIsConfig {
 
     @Value("${gridsuite.services.snapshot-refiner-server.base-uri:http://snapshot-refiner-server/}")
     String snapshotRefinerServerBaseUri;
+
+    @Value("${gridsuite.services.rt-notification-server.base-uri:http://rt-notification-server/}")
+    String rtNotificationServerBaseUri;
 }

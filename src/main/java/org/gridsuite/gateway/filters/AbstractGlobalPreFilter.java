@@ -54,11 +54,7 @@ public abstract class AbstractGlobalPreFilter implements GlobalFilter, Ordered {
         }
 
         exchange.getResponse().setStatusCode(status);
-        if ("websocket".equalsIgnoreCase(exchange.getRequest().getHeaders().getUpgrade())) {
-            // Force the connection to close for websockets handshakes to workaround apache
-            // httpd reusing the connection for all subsequent requests in this connection.
-            exchange.getResponse().getHeaders().set(HttpHeaders.CONNECTION, "close");
-        }
+        WebSocketUtils.closeConnectionIfWebSocketHandshake(exchange);
 
         // Record failed connection attempt if user ID is present
         HttpHeaders httpHeaders = exchange.getRequest().getHeaders();
