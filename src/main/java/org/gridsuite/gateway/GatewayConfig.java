@@ -32,6 +32,7 @@ public class GatewayConfig {
     public RouteLocator myRoutes(RouteLocatorBuilder builder, ApplicationContext context) {
         return builder.routes()
             .route(p -> context.getBean(StudyServer.class).getRoute(p))
+            .route(p -> context.getBean(StudyConfigServer.class).getRoute(p))
             .route(p -> context.getBean(StudyNotificationServer.class).getRoute(p))
             .route(p -> context.getBean(DirectoryNotificationServer.class).getRoute(p))
             .route(p -> context.getBean(CaseImportServer.class).getRoute(p))

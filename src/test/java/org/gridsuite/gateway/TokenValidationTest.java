@@ -62,6 +62,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {"gridsuite.services.study-server.base-uri=http://localhost:${wiremock.server.port}",
+        "gridsuite.services.study-config-server.base-uri=http://localhost:${wiremock.server.port}",
         "gridsuite.services.directory-notification-server.base-uri=http://localhost:${wiremock.server.port}",
         "gridsuite.services.study-notification-server.base-uri=http://localhost:${wiremock.server.port}",
         "gridsuite.services.config-server.base-uri=http://localhost:${wiremock.server.port}",
