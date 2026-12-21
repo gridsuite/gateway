@@ -21,10 +21,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.cloud.contract.wiremock.AutoConfigureWireMock;
+import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import org.wiremock.spring.EnableWireMock;
 
 import java.net.URI;
 import java.util.Date;
@@ -55,7 +56,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
         "allowed-issuers=http://localhost:${wiremock.server.port}",
         "allowed-audiences=test.app",
     })
-@AutoConfigureWireMock(port = 0)
+@AutoConfigureWebTestClient
+@EnableWireMock
 class SupervisionEndpointIntegrationTest {
 
     @Value("${wiremock.server.port}")
