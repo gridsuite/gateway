@@ -12,6 +12,8 @@ gridsuite:
   services:
     study-server:
       base-uri: http://localhost:5001
+    study-config-server:
+      base-uri: http://localhost:5035
     study-notification-server:
       base-uri: http://localhost:5009
     directory-notification-server:
