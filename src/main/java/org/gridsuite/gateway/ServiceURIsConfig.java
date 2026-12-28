@@ -23,9 +23,6 @@ public class ServiceURIsConfig {
     @Value("${gridsuite.services.study-server.base-uri:http://study-server/}")
     String studyServerBaseUri;
 
-    @Value("${gridsuite.services.study-config-server.base-uri:http://study-config-server/}")
-    String studyConfigServerBaseUri;
-
     @Value("${gridsuite.services.study-notification-server.base-uri:http://study-notification-server/}")
     String studyNotificationServerBaseUri;
 
